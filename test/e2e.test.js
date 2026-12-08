@@ -99,8 +99,9 @@ test('weekly report: fill, describe the badge requirement, file, then edit', asy
   const page = await open(MID_SEASON, { asMe: true, view: 'report' });
   await page.waitForSelector('#reportForm');
   assert.match(await page.textContent('#view-report h2'), /Fourth Week Report/, 'opens on the open, unfiled week');
-  await page.click('[data-pips=pa_days] .pip[data-n="5"]');
-  await page.click('[data-pips=deed_days] .pip[data-n="7"]');
+  for (const d of ['Sa', 'Su', 'Mo', 'Tu', 'We']) await page.click(`[data-pips=pa_days] .pip[data-d="${d}"]`);
+  for (const d of ['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr'])
+    await page.click(`[data-pips=deed_days] .pip[data-d="${d}"]`);
   await page.click('[data-yn=agon] button[data-v=yes]');
   await page.click('[data-yn=badge_done] button[data-v=yes]');
   // filing without saying which requirement is caught
@@ -112,9 +113,11 @@ test('weekly report: fill, describe the badge requirement, file, then edit', asy
   await page.click('#submitBtn');
   assert.match(await toast(page), /Report filed/);
   await page.waitForSelector('.week-chip.done[data-week="4"]');
-  // edit: lower physical activity, update
+  // edit: the picked days came back; untick Sunday and Monday, update
   await page.waitForSelector('#submitBtn:has-text("Update report")');
-  await page.click('[data-pips=pa_days] .pip[data-n="3"]');
+  assert.strictEqual(await page.locator('[data-pips=pa_days] .pip.on').count(), 5);
+  await page.click('[data-pips=pa_days] .pip[data-d="Su"]');
+  await page.click('[data-pips=pa_days] .pip[data-d="Mo"]');
   assert.strictEqual(await page.textContent('#tallyNum'), '260');
   await page.click('#submitBtn');
   await page.waitForSelector('.toast.show');
@@ -128,7 +131,7 @@ test('weekly report: a closed week is read-only', async () => {
   const page = await open(MID_SEASON, { asMe: true, view: 'report' });
   await page.click('.week-chip[data-week="1"]');
   await page.waitForSelector('.banner.closed');
-  assert.ok(await page.isDisabled('[data-pips=pa_days] .pip[data-n="3"]'));
+  assert.ok(await page.isDisabled('[data-pips=pa_days] .pip[data-d="Tu"]'));
   assert.strictEqual(await page.locator('#submitBtn').count(), 0);
   await done(page);
 });
@@ -136,13 +139,13 @@ test('weekly report: a closed week is read-only', async () => {
 test('TR speech bubble: marking a task makes TR say a line from the list', async () => {
   const page = await open(MID_SEASON, { asMe: true, view: 'report' });
   await page.waitForSelector('#reportForm');
-  await page.click('[data-pips=deed_days] .pip[data-n="2"]');
+  await page.click('[data-pips=deed_days] .pip[data-d="Tu"]');
   await page.waitForSelector('#trBubble.show');
   const said = (await page.textContent('#trBubble')).trim();
   assert.ok(QUIPS.includes(said), `"${said}" is one of the quips`);
   // switching back to "No" / lowering days stays quiet
   await page.waitForSelector('#trBubble:not(.show)', { state: 'attached', timeout: 6000 });
-  await page.click('[data-pips=deed_days] .pip[data-n="0"]');
+  await page.click('[data-pips=deed_days] .pip[data-d="Tu"]');
   await page.waitForTimeout(300);
   assert.strictEqual(await page.locator('#trBubble.show').count(), 0);
   // scrolled down: the small moose trots in at the corner

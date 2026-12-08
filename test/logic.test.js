@@ -76,6 +76,13 @@ test('bonus reveal', () => {
   assert.strictEqual(v.bonus, false);
 });
 
+test('validation: picked days set the count, in week order, without repeats', () => {
+  const s = season();
+  const v = L.validateCheckin({ week: 1, pa_days: 7, pa_day_list: 'We,Tu,We', deed_day_list: '' }, s, true);
+  assert.deepStrictEqual([v.pa_days, v.pa_day_list, v.deed_days, v.deed_day_list], [2, 'Tu,We', 0, '']);
+  assert.throws(() => L.validateCheckin({ week: 1, pa_day_list: 'Tu,Xx' }, s, true), /not a day/);
+});
+
 test('validation', () => {
   const s = season();
   assert.throws(() => L.validateCheckin({ week: 1, pa_days: 8 }, s, true), /0 to 7/);
