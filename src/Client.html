@@ -138,8 +138,33 @@
     }
 
     // ------------------------------------------------------------ server bridge
+    // A browser-side "HTTP 0" means the request never got a response (dropped connection, a blocker, a server timeout),
+    // so the server may or may not have run. Only calls that are safe to repeat are retried automatically.
+    var RETRY_SAFE = { submitCheckin: 1, getBootstrap: 1, getMyRecord: 1, getStandings: 1, loginStatus: 1 };
+    function isNetworkFail(e) {
+      return /HTTP 0|NetworkError|Failed to fetch/i.test(errMsg(e));
+    }
     function call(fn) {
       var args = Array.prototype.slice.call(arguments, 1);
+      var tries = RETRY_SAFE[fn] ? 3 : 1;
+      function once() {
+        return callOnce(fn, args).catch(function (e) {
+          if (--tries > 0 && isNetworkFail(e)) {
+            return new Promise(function (r) {
+              setTimeout(r, 1200);
+            }).then(once);
+          }
+          if (isNetworkFail(e)) {
+            throw new Error(
+              'We couldn’t reach the server. Check your connection and try again; if it keeps happening, open the app at its full address instead of inside another page.'
+            );
+          }
+          throw e;
+        });
+      }
+      return once();
+    }
+    function callOnce(fn, args) {
       return new Promise(function (resolve, reject) {
         if (window.google && google.script && google.script.run) {
           var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) {
