@@ -741,8 +741,10 @@
         var c = w.checkin || {};
         S.draft = {
           week: S.week,
-          pa_days: c.pa_days || 0,
-          deed_days: c.deed_days || 0,
+          pa_days: dayList(c.pa_day_list, c.pa_days).length,
+          deed_days: dayList(c.deed_day_list, c.deed_days).length,
+          pa_day_list: dayList(c.pa_day_list, c.pa_days).join(','),
+          deed_day_list: dayList(c.deed_day_list, c.deed_days).join(','),
           agon: !!c.agon,
           badge_done: !!c.badge_done,
           badge_requirement: c.badge_requirement || '',
@@ -849,13 +851,13 @@
           'Physical activity',
           P.physical + ' pts / day',
           'Days this week you got at least 60 minutes of physical activity.',
-          pips('pa_days', d.pa_days, editable)
+          pips('pa_days', dayList(d.pa_day_list), editable)
         ) +
         card(
           'Good deed',
           P.deed + ' pts / day',
           'Days this week you performed a good deed.',
-          pips('deed_days', d.deed_days, editable)
+          pips('deed_days', dayList(d.deed_day_list), editable)
         ) +
         card('Weekly Agon', P.agon + ' pts', 'Did you complete this week’s Agon?', yesno('agon', d.agon, editable)) +
         card(
@@ -976,50 +978,59 @@
         '</div></div>'
       );
     }
-    function pips(name, val, editable) {
-      var days = ['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr'];
-      var h = '<div class="pips" data-pips="' + name + '" role="group" aria-label="Number of days">';
-      h +=
-        '<button type="button" class="pip zero' +
-        (val === 0 ? ' on' : '') +
-        '" data-n="0"' +
-        (editable ? '' : ' disabled') +
-        '>None</button>';
-      for (var i = 1; i <= 7; i++)
+    var DAYS = ['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr'];
+    var DAY_NAMES = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+    /** The days picked, from a saved list ("Tu,We") or, for older reports that only kept a count, the first n days. */
+    function dayList(list, count) {
+      var picked = String(list || '')
+        .split(',')
+        .filter(function (d) {
+          return DAYS.indexOf(d) > -1;
+        });
+      if (picked.length || !count) return picked;
+      return DAYS.slice(0, Math.min(7, Number(count) || 0));
+    }
+    function pips(name, list, editable) {
+      var h = '<div class="pips" data-pips="' + name + '" role="group" aria-label="Days">';
+      DAYS.forEach(function (d, i) {
+        var on = list.indexOf(d) > -1;
         h +=
           '<button type="button" class="pip' +
-          (i <= val ? ' on' : '') +
-          '" data-n="' +
-          i +
+          (on ? ' on' : '') +
+          '" data-d="' +
+          d +
           '" title="' +
-          i +
-          ' day' +
-          (i > 1 ? 's' : '') +
+          DAY_NAMES[i] +
           '" aria-label="' +
-          i +
-          ' day' +
-          (i > 1 ? 's' : '') +
+          DAY_NAMES[i] +
+          '" aria-pressed="' +
+          on +
           '"' +
           (editable ? '' : ' disabled') +
           '>' +
-          days[i - 1] +
+          d +
           '</button>';
-      return h + '<span class="count">' + val + ' / 7</span></div>';
+      });
+      return h + '<span class="count">' + list.length + ' / 7</span></div>';
     }
     function bindPips(el, editable) {
       if (!editable) return;
       $all('[data-pips]', el).forEach(function (g) {
-        var name = g.dataset.pips;
+        var name = g.dataset.pips,
+          listKey = name.replace(/_days$/, '_day_list');
         $all('.pip', g).forEach(function (p) {
           p.addEventListener('click', function () {
-            var n = Number(p.dataset.n);
-            if (n > S.draft[name]) trSays();
-            S.draft[name] = n;
-            $all('.pip', g).forEach(function (q) {
-              var k = Number(q.dataset.n);
-              q.classList.toggle('on', k === 0 ? n === 0 : k <= n);
+            var on = !p.classList.contains('on');
+            p.classList.toggle('on', on);
+            p.setAttribute('aria-pressed', on);
+            if (on) trSays();
+            var picked = DAYS.filter(function (d) {
+              var b = $('.pip[data-d="' + d + '"]', g);
+              return b && b.classList.contains('on');
             });
-            $('.count', g).textContent = n + ' / 7';
+            S.draft[listKey] = picked.join(',');
+            S.draft[name] = picked.length;
+            $('.count', g).textContent = picked.length + ' / 7';
             updateTally();
           });
         });

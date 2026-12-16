@@ -31,7 +31,9 @@ var SCHEMA = {
     'bonus',
     'late',
     'submitted_at',
-    'first_submitted_at'
+    'first_submitted_at',
+    'pa_day_list',
+    'deed_day_list'
   ],
   Overrides: ['tsl_username', 'week', 'new_deadline', 'note']
 };
@@ -488,6 +490,7 @@ function submitCheckin(payload) {
     if (!gate.ok) throw new Error(gate.reason);
     var clean = Logic.validateCheckin(payload, season, Logic.bonusRevealed(season, now));
 
+    ensureColumns_('Checkins');
     var t = table_('Checkins');
     var rowNum = -1,
       first = new Date();
@@ -503,6 +506,8 @@ function submitCheckin(payload) {
       week: week,
       pa_days: clean.pa_days,
       deed_days: clean.deed_days,
+      pa_day_list: clean.pa_day_list,
+      deed_day_list: clean.deed_day_list,
       agon: clean.agon,
       badge_done: clean.badge_done,
       badge_requirement: clean.badge_requirement,
@@ -892,6 +897,8 @@ function publicCheckin_(c, revealed) {
     week: Number(c.week),
     pa_days: Logic.num(c.pa_days, 0),
     deed_days: Logic.num(c.deed_days, 0),
+    pa_day_list: Logic.str(c.pa_day_list),
+    deed_day_list: Logic.str(c.deed_day_list),
     agon: Logic.truthy(c.agon),
     badge_done: Logic.truthy(c.badge_done),
     badge_requirement: Logic.str(c.badge_requirement),
