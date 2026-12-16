@@ -155,9 +155,11 @@
             }).then(once);
           }
           if (isNetworkFail(e)) {
-            throw new Error(
-              'We couldn’t reach the server. Check your connection and try again; if it keeps happening, open the app at its full address instead of inside another page.'
+            var ne = new Error(
+              'We couldn’t get a reply from the server. Your change may still have gone through, so check before trying again.'
             );
+            ne.networkFail = true;
+            throw ne;
           }
           throw e;
         });
@@ -1119,6 +1121,16 @@
       if (n) n.textContent = fmtN(t) + (Number(d.agft) > 0 ? ' + AGFT' : '');
     }
 
+    // True when a saved check-in carries the same answers as the draft that was just sent.
+    function sameReport(c, d) {
+      if (!c) return false;
+      return ['pa_day_list', 'deed_day_list', 'agon', 'badge_done', 'agft', 'meetup', 'personal_goal'].every(
+        function (k) {
+          return String(c[k]) === String(d[k]);
+        }
+      );
+    }
+
     function submitReport(el) {
       var d = S.draft,
         btn = $('#submitBtn');
@@ -1140,8 +1152,30 @@
           drawReport(el, res.record);
         })
         .catch(function (e) {
-          busy(btn, false);
-          toast(errMsg(e), true);
+          if (!e || !e.networkFail) {
+            busy(btn, false);
+            toast(errMsg(e), true);
+            return;
+          }
+          // No reply arrived, but the server may have saved the report anyway (a slow save can outlast the browser's
+          // wait). Reload the record: if this week is now filed, show it rather than an error.
+          return call('getMyRecord', S.token)
+            .then(function (rec) {
+              var wk = (rec.weeks || []).filter(function (x) {
+                return x.week === d.week;
+              })[0];
+              if (wk && wk.submitted && sameReport(wk.checkin, d)) {
+                S.record = rec;
+                S.standings = null;
+                S.draft = null;
+                toast('Report filed. Strenuously done!');
+                drawReport(el, rec);
+              } else throw e;
+            })
+            .catch(function () {
+              busy(btn, false);
+              toast(errMsg(e), true);
+            });
         });
     }
 
