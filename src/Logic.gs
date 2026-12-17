@@ -239,6 +239,7 @@ var Logic = (function () {
   }
 
   // ---------- validation ----------
+  var DAY_CODES = ['Sa', 'Su', 'Mo', 'Tu', 'We', 'Th', 'Fr']; // a Sat–Fri week
   function validateCheckin(input, season, revealed) {
     var errs = [];
     function days(v, label) {
@@ -247,10 +248,29 @@ var Logic = (function () {
       if (!(n >= 0 && n <= 7) || Math.floor(n) !== n) errs.push(label + ' must be a whole number from 0 to 7.');
       return n;
     }
+    // Optional list of the specific days (e.g. "Tu,We"); when given, it decides the count.
+    function dayList(v, label) {
+      if (v === '' || v === null || v === undefined) return null;
+      var parts = Array.isArray(v) ? v : String(v).split(',');
+      var seen = {};
+      parts.forEach(function (d) {
+        d = str(d);
+        if (!d) return;
+        if (DAY_CODES.indexOf(d) === -1) errs.push(label + ': "' + d + '" is not a day.');
+        else seen[d] = true;
+      });
+      return DAY_CODES.filter(function (d) {
+        return seen[d];
+      });
+    }
+    var paList = dayList(input.pa_day_list, 'Physical activity days'),
+      deedList = dayList(input.deed_day_list, 'Good deed days');
     var out = {
       week: Number(input.week),
-      pa_days: days(input.pa_days, 'Physical activity days'),
-      deed_days: days(input.deed_days, 'Good deed days'),
+      pa_days: paList ? paList.length : days(input.pa_days, 'Physical activity days'),
+      deed_days: deedList ? deedList.length : days(input.deed_days, 'Good deed days'),
+      pa_day_list: paList ? paList.join(',') : '',
+      deed_day_list: deedList ? deedList.join(',') : '',
       agon: truthy(input.agon),
       badge_done: truthy(input.badge_done),
       badge_requirement: '',

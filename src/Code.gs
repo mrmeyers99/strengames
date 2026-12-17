@@ -31,7 +31,9 @@ var SCHEMA = {
     'bonus',
     'late',
     'submitted_at',
-    'first_submitted_at'
+    'first_submitted_at',
+    'pa_day_list',
+    'deed_day_list'
   ],
   Overrides: ['tsl_username', 'week', 'new_deadline', 'note']
 };
@@ -152,6 +154,7 @@ function importRoster() {
 // ---------------------------------------------------------------- setup
 
 function setup_() {
+  invalidateTables_();
   var ss = SpreadsheetApp.getActive();
   Object.keys(SCHEMA).forEach(function (name) {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
@@ -227,56 +230,7 @@ function fillWeeks_() {
 
 // ---------------------------------------------------------------- API (called from the client)
 
-// Public entry points (what google.script.run calls). Each runs inside scoped_ so repeated reads of one
-// sheet during a single call hit the spreadsheet once.
 function getBootstrap() {
-  return scoped_(getBootstrap_, arguments);
-}
-function signup() {
-  return scoped_(signup_, arguments);
-}
-function joinTeams() {
-  return scoped_(joinTeams_, arguments);
-}
-function leaveTeam() {
-  return scoped_(leaveTeam_, arguments);
-}
-function renameParticipant() {
-  return scoped_(renameParticipant_, arguments);
-}
-function getMyRecord() {
-  return scoped_(getMyRecord_, arguments);
-}
-function submitCheckin() {
-  return scoped_(submitCheckin_, arguments);
-}
-function getStandings() {
-  return scoped_(getStandings_, arguments);
-}
-function loginStatus() {
-  return scoped_(loginStatus_, arguments);
-}
-function login() {
-  return scoped_(login_, arguments);
-}
-function setPin() {
-  return scoped_(setPin_, arguments);
-}
-
-var readMemo_ = null;
-
-/** Runs fn with per-call memoization of table reads (see table_). Nested calls share the outer memo. */
-function scoped_(fn, args) {
-  var own = !readMemo_;
-  if (own) readMemo_ = {};
-  try {
-    return fn.apply(null, args);
-  } finally {
-    if (own) readMemo_ = null;
-  }
-}
-
-function getBootstrap_() {
   var season = getSeason_(),
     now = Date.now();
   var participants = readTable_('Participants')
@@ -313,7 +267,7 @@ function getBootstrap_() {
   };
 }
 
-function signup_(payload) {
+function signup(payload) {
   return withLock_(function () {
     var season = getSeason_(),
       now = Date.now();
@@ -355,7 +309,7 @@ function signup_(payload) {
   });
 }
 
-function joinTeams_(payload) {
+function joinTeams(payload) {
   return withLock_(function () {
     var season = getSeason_(),
       now = Date.now();
@@ -390,7 +344,7 @@ function joinTeams_(payload) {
  * unticking "active" is reserved for organizer removals. A departing leader hands off to the
  * remaining member who joined earliest.
  */
-function leaveTeam_(payload) {
+function leaveTeam(payload) {
   return withLock_(function () {
     var season = getSeason_(),
       now = Date.now();
@@ -406,7 +360,7 @@ function leaveTeam_(payload) {
     if (!row) throw new Error('You\u2019re not on that team.');
     if (!(row.active === '' || Logic.truthy(row.active)))
       throw new Error('The organizers removed you from ' + row.team + ' \u2014 contact them about changes.');
-    dropMemo_();
+    invalidateTables_();
     mem.sheet.deleteRow(row._row);
 
     var teams = table_('Teams');
@@ -432,7 +386,7 @@ function leaveTeam_(payload) {
 }
 
 /** Lets a participant fix the spelling of their display name. Usernames stay fixed (they are the identity). */
-function renameParticipant_(payload) {
+function renameParticipant(payload) {
   return withLock_(function () {
     var p = participantFromToken_(payload && payload.token);
     var name = Logic.normName(payload && payload.name);
@@ -462,8 +416,10 @@ function renameParticipant_(payload) {
 }
 
 /** The logged-in person's own record. Takes the login token, never a participant id. */
-function getMyRecord_(token) {
-  return recordFor_(participantFromToken_(token).id);
+function getMyRecord(token) {
+  return withTableCache_(function () {
+    return recordFor_(participantFromToken_(token).id);
+  });
 }
 
 function recordFor_(participantId) {
@@ -527,52 +483,61 @@ function recordFor_(participantId) {
   };
 }
 
-function submitCheckin_(payload) {
+function submitCheckin(payload) {
   return withLock_(function () {
-    var season = getSeason_(),
-      now = Date.now();
-    var p = participantFromToken_(payload && payload.token);
-    var ov = overridesFor_(p.tsl_username);
-    var week = Number(payload.week);
-    var gate = Logic.canSubmit(season, week, now, ov[week]);
-    if (!gate.ok) throw new Error(gate.reason);
-    var clean = Logic.validateCheckin(payload, season, Logic.bonusRevealed(season, now));
-
-    var t = table_('Checkins');
-    var rowNum = -1,
-      first = new Date();
-    t.rows.forEach(function (r) {
-      if (r.participant_id === p.id && Number(r.week) === week) {
-        rowNum = r._row;
-        first = r.first_submitted_at || first;
-      }
+    return withTableCache_(function () {
+      return submitCheckinLocked_(payload);
     });
-    var obj = {
-      participant_id: p.id,
-      name: p.name,
-      week: week,
-      pa_days: clean.pa_days,
-      deed_days: clean.deed_days,
-      agon: clean.agon,
-      badge_done: clean.badge_done,
-      badge_requirement: clean.badge_requirement,
-      badge_requirement_id: clean.badge_requirement_id,
-      agft: clean.agft,
-      meetup: clean.meetup,
-      personal_goal: clean.personal_goal,
-      bonus: clean.bonus,
-      late: gate.late,
-      submitted_at: new Date(),
-      first_submitted_at: first
-    };
-    if (rowNum > 0) writeRow_(t, rowNum, obj);
-    else appendRow_('Checkins', obj);
-    clearStandingsCache_();
-    return { late: gate.late, record: recordFor_(p.id) };
   });
 }
 
-function getStandings_() {
+function submitCheckinLocked_(payload) {
+  var season = getSeason_(),
+    now = Date.now();
+  var p = participantFromToken_(payload && payload.token);
+  var ov = overridesFor_(p.tsl_username);
+  var week = Number(payload.week);
+  var gate = Logic.canSubmit(season, week, now, ov[week]);
+  if (!gate.ok) throw new Error(gate.reason);
+  var clean = Logic.validateCheckin(payload, season, Logic.bonusRevealed(season, now));
+
+  ensureColumns_('Checkins');
+  var t = table_('Checkins');
+  var rowNum = -1,
+    first = new Date();
+  t.rows.forEach(function (r) {
+    if (r.participant_id === p.id && Number(r.week) === week) {
+      rowNum = r._row;
+      first = r.first_submitted_at || first;
+    }
+  });
+  var obj = {
+    participant_id: p.id,
+    name: p.name,
+    week: week,
+    pa_days: clean.pa_days,
+    deed_days: clean.deed_days,
+    pa_day_list: clean.pa_day_list,
+    deed_day_list: clean.deed_day_list,
+    agon: clean.agon,
+    badge_done: clean.badge_done,
+    badge_requirement: clean.badge_requirement,
+    badge_requirement_id: clean.badge_requirement_id,
+    agft: clean.agft,
+    meetup: clean.meetup,
+    personal_goal: clean.personal_goal,
+    bonus: clean.bonus,
+    late: gate.late,
+    submitted_at: new Date(),
+    first_submitted_at: first
+  };
+  if (rowNum > 0) writeRow_(t, rowNum, obj);
+  else appendRow_('Checkins', obj);
+  clearStandingsCache_();
+  return { late: gate.late, record: recordFor_(p.id) };
+}
+
+function getStandings() {
   var cache = CacheService.getScriptCache();
   var hit = cache.get(CACHE_KEY);
   if (hit) return JSON.parse(hit);
@@ -621,7 +586,7 @@ var SESSION_DAYS = 120;
 var PIN_ROUNDS = 100;
 
 /** Step 1 of logging in: does this username exist, and has it chosen a PIN yet? */
-function loginStatus_(username) {
+function loginStatus(username) {
   var p = participantByUsername_(readTable_('Participants'), username);
   var wait = lockedUntil_(p) - Date.now();
   return {
@@ -633,7 +598,7 @@ function loginStatus_(username) {
 }
 
 /** Step 2: check the PIN. Wrong PINs count toward a lock on that username. */
-function login_(payload) {
+function login(payload) {
   return withLock_(function () {
     ensureColumns_('Participants');
     var t = table_('Participants');
@@ -671,7 +636,7 @@ function login_(payload) {
 }
 
 /** For someone without a PIN yet: enlisted before PINs existed, or an organizer cleared it. */
-function setPin_(payload) {
+function setPin(payload) {
   return withLock_(function () {
     ensureColumns_('Participants');
     var t = table_('Participants');
@@ -873,13 +838,10 @@ function importRoster_() {
 // ---------------------------------------------------------------- internals
 
 function getSeason_() {
-  if (readMemo_ && readMemo_.season_) return readMemo_.season_;
   var weeks = readTable_('Weeks');
-  var season = Logic.buildSeason(readConfig_(), weeks, function (local, tz) {
+  return Logic.buildSeason(readConfig_(), weeks, function (local, tz) {
     return Utilities.parseDate(local, tz, LOCAL_FMT).getTime();
   });
-  if (readMemo_) readMemo_.season_ = season;
-  return season;
 }
 
 function readConfig_() {
@@ -945,6 +907,8 @@ function publicCheckin_(c, revealed) {
     week: Number(c.week),
     pa_days: Logic.num(c.pa_days, 0),
     deed_days: Logic.num(c.deed_days, 0),
+    pa_day_list: Logic.str(c.pa_day_list),
+    deed_day_list: Logic.str(c.deed_day_list),
     agon: Logic.truthy(c.agon),
     badge_done: Logic.truthy(c.badge_done),
     badge_requirement: Logic.str(c.badge_requirement),
@@ -1060,8 +1024,45 @@ function sheet_(name) {
   return sh;
 }
 
+/**
+ * Each tab is read at most once per script execution (a submit used to re-read the same tabs ~16 times, which made
+ * saving slow enough for the browser to give up). Every write below drops the cache, and callers get copies of the rows.
+ */
+var tableCache_ = {};
+var tableCacheOn_ = false;
+function invalidateTables_() {
+  tableCache_ = {};
+}
+/** Runs fn with the per-call tab cache on, and always turns it off again (so edits made between calls are seen). */
+function withTableCache_(fn) {
+  invalidateTables_();
+  tableCacheOn_ = true;
+  try {
+    return fn();
+  } finally {
+    tableCacheOn_ = false;
+    invalidateTables_();
+  }
+}
+
 function table_(name) {
-  if (readMemo_ && readMemo_[name]) return readMemo_[name];
+  if (!tableCacheOn_) return readTableUncached_(name);
+  var hit = tableCache_[name];
+  if (hit) {
+    return {
+      sheet: hit.sheet,
+      headers: hit.headers.slice(),
+      rows: hit.rows.map(function (r) {
+        return Object.assign({}, r);
+      })
+    };
+  }
+  var fresh = readTableUncached_(name);
+  tableCache_[name] = fresh;
+  return table_(name);
+}
+
+function readTableUncached_(name) {
   var sh = sheet_(name);
   var values = sh.getDataRange().getValues();
   var headers = (values.shift() || []).map(function (h) {
@@ -1078,9 +1079,7 @@ function table_(name) {
     });
     return o;
   });
-  var t = { sheet: sh, headers: headers, rows: rows };
-  if (readMemo_) readMemo_[name] = t;
-  return t;
+  return { sheet: sh, headers: headers, rows: rows };
 }
 
 function readTable_(name) {
@@ -1092,6 +1091,7 @@ function readTable_(name) {
  * silently dropped. appendRow_ and writeRow_ skip fields that have no column.
  */
 function ensureColumns_(name) {
+  invalidateTables_();
   var sh = sheet_(name);
   var existing = sh.getLastColumn()
     ? sh
@@ -1105,19 +1105,13 @@ function ensureColumns_(name) {
     if (existing.indexOf(h) === -1) {
       existing.push(h);
       sh.getRange(1, existing.length).setValue(h);
-      dropMemo_();
     }
   });
 }
 
-/** Any write may change what a later read in the same call should see. */
-function dropMemo_() {
-  if (readMemo_) readMemo_ = {};
-}
-
 function appendRow_(name, obj) {
+  invalidateTables_();
   var sh = sheet_(name);
-  dropMemo_();
   var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   sh.appendRow(
     headers.map(function (h) {
@@ -1127,7 +1121,7 @@ function appendRow_(name, obj) {
 }
 
 function writeRow_(t, rowNum, obj) {
-  dropMemo_();
+  invalidateTables_();
   var current = t.sheet.getRange(rowNum, 1, 1, t.headers.length).getValues()[0];
   var row = t.headers.map(function (h, i) {
     return obj[h] === undefined ? current[i] : obj[h];
