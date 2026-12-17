@@ -449,17 +449,21 @@ var Logic = (function () {
     var off2 = tzOffset(guess, tz);
     return asUTC - off2;
   }
+  var tzFormatters = {};
   function tzOffset(epoch, tz) {
-    var f = new Intl.DateTimeFormat('en-US', {
-      timeZone: tz,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
-    });
+    // Building an Intl.DateTimeFormat is slow, so keep one per timezone.
+    var f =
+      tzFormatters[tz] ||
+      (tzFormatters[tz] = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      }));
     var parts = {};
     f.formatToParts(new Date(epoch)).forEach(function (p) {
       parts[p.type] = p.value;
