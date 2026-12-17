@@ -138,8 +138,35 @@
     }
 
     // ------------------------------------------------------------ server bridge
+    // A browser-side "HTTP 0" means the request never got a response (dropped connection, a blocker, a server timeout),
+    // so the server may or may not have run. Only calls that are safe to repeat are retried automatically.
+    var RETRY_SAFE = { submitCheckin: 1, getBootstrap: 1, getMyRecord: 1, getStandings: 1, loginStatus: 1 };
+    function isNetworkFail(e) {
+      return /HTTP 0|NetworkError|Failed to fetch/i.test(errMsg(e));
+    }
     function call(fn) {
       var args = Array.prototype.slice.call(arguments, 1);
+      var tries = RETRY_SAFE[fn] ? 3 : 1;
+      function once() {
+        return callOnce(fn, args).catch(function (e) {
+          if (--tries > 0 && isNetworkFail(e)) {
+            return new Promise(function (r) {
+              setTimeout(r, 1200);
+            }).then(once);
+          }
+          if (isNetworkFail(e)) {
+            var ne = new Error(
+              'We couldn’t get a reply from the server. Your change may still have gone through, so check before trying again.'
+            );
+            ne.networkFail = true;
+            throw ne;
+          }
+          throw e;
+        });
+      }
+      return once();
+    }
+    function callOnce(fn, args) {
       return new Promise(function (resolve, reject) {
         if (window.google && google.script && google.script.run) {
           var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) {
@@ -1094,6 +1121,16 @@
       if (n) n.textContent = fmtN(t) + (Number(d.agft) > 0 ? ' + AGFT' : '');
     }
 
+    // True when a saved check-in carries the same answers as the draft that was just sent.
+    function sameReport(c, d) {
+      if (!c) return false;
+      return ['pa_day_list', 'deed_day_list', 'agon', 'badge_done', 'agft', 'meetup', 'personal_goal'].every(
+        function (k) {
+          return String(c[k]) === String(d[k]);
+        }
+      );
+    }
+
     function submitReport(el) {
       var d = S.draft,
         btn = $('#submitBtn');
@@ -1115,8 +1152,30 @@
           drawReport(el, res.record);
         })
         .catch(function (e) {
-          busy(btn, false);
-          toast(errMsg(e), true);
+          if (!e || !e.networkFail) {
+            busy(btn, false);
+            toast(errMsg(e), true);
+            return;
+          }
+          // No reply arrived, but the server may have saved the report anyway (a slow save can outlast the browser's
+          // wait). Reload the record: if this week is now filed, show it rather than an error.
+          return call('getMyRecord', S.token)
+            .then(function (rec) {
+              var wk = (rec.weeks || []).filter(function (x) {
+                return x.week === d.week;
+              })[0];
+              if (wk && wk.submitted && sameReport(wk.checkin, d)) {
+                S.record = rec;
+                S.standings = null;
+                S.draft = null;
+                toast('Report filed. Strenuously done!');
+                drawReport(el, rec);
+              } else throw e;
+            })
+            .catch(function () {
+              busy(btn, false);
+              toast(errMsg(e), true);
+            });
         });
     }
 
