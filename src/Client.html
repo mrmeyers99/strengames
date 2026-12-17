@@ -329,6 +329,14 @@
         if (e.key === 'Escape' && !$('#whoModal').hidden) closeWho();
       });
       var hash = (location.hash || '').replace('#', '');
+      // A returning user's saved login token is already known, so fetch their record in parallel with the
+      // bootstrap instead of after it. It is only used if that token ends up being the active session.
+      var early = load(LS_KEY);
+      if (early) {
+        var ep = call('getMyRecord', early);
+        ep.catch(function () {}); // a failure is re-raised (and handled) when ensureRecord uses it
+        S.prefetch = { token: early, promise: ep };
+      }
       call('getBootstrap')
         .then(function (b) {
           applyBoot(b);
@@ -665,6 +673,7 @@
       S.token = null;
       S.me = null;
       S.record = null;
+      S.prefetch = null;
       S.draft = null;
       store(LS_KEY, null);
       if (S.boot) renderWho();
@@ -696,7 +705,9 @@
     }
     function ensureRecord() {
       if (S.record && S.record.participant.id === S.me) return Promise.resolve(S.record);
-      return call('getMyRecord', S.token).then(function (r) {
+      var pre = S.prefetch;
+      S.prefetch = null;
+      return (pre && pre.token === S.token ? pre.promise : call('getMyRecord', S.token)).then(function (r) {
         S.record = r;
         return r;
       });

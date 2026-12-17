@@ -417,7 +417,9 @@ function renameParticipant(payload) {
 
 /** The logged-in person's own record. Takes the login token, never a participant id. */
 function getMyRecord(token) {
-  return recordFor_(participantFromToken_(token).id);
+  return withTableCache_(function () {
+    return recordFor_(participantFromToken_(token).id);
+  });
 }
 
 function recordFor_(participantId) {

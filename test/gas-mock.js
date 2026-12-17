@@ -252,7 +252,8 @@
         };
       }
     };
-    var n = 0;
+    var n = 0,
+      fmtCache = {}; // Intl.DateTimeFormat is slow to build: one per timezone
     g.Utilities = {
       DigestAlgorithm: { SHA_256: 'SHA_256' },
       Charset: { UTF_8: 'UTF_8' },
@@ -272,18 +273,21 @@
       },
       formatDate: function (d, tz, fmt) {
         var p = {};
-        new Intl.DateTimeFormat('en-US', {
-          timeZone: tz,
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hourCycle: 'h23',
-          weekday: 'short',
-          timeZoneName: 'short'
-        })
+        (
+          fmtCache[tz] ||
+          (fmtCache[tz] = new Intl.DateTimeFormat('en-US', {
+            timeZone: tz,
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hourCycle: 'h23',
+            weekday: 'short',
+            timeZoneName: 'short'
+          }))
+        )
           .formatToParts(d)
           .forEach(function (x) {
             p[x.type] = x.value;
