@@ -273,7 +273,8 @@
       },
       formatDate: function (d, tz, fmt) {
         var p = {};
-        (fmtCache[tz] ||
+        (
+          fmtCache[tz] ||
           (fmtCache[tz] = new Intl.DateTimeFormat('en-US', {
             timeZone: tz,
             year: 'numeric',
@@ -285,7 +286,8 @@
             hourCycle: 'h23',
             weekday: 'short',
             timeZoneName: 'short'
-          })))
+          }))
+        )
           .formatToParts(d)
           .forEach(function (x) {
             p[x.type] = x.value;

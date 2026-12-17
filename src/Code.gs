@@ -227,7 +227,56 @@ function fillWeeks_() {
 
 // ---------------------------------------------------------------- API (called from the client)
 
+// Public entry points (what google.script.run calls). Each runs inside scoped_ so repeated reads of one
+// sheet during a single call hit the spreadsheet once.
 function getBootstrap() {
+  return scoped_(getBootstrap_, arguments);
+}
+function signup() {
+  return scoped_(signup_, arguments);
+}
+function joinTeams() {
+  return scoped_(joinTeams_, arguments);
+}
+function leaveTeam() {
+  return scoped_(leaveTeam_, arguments);
+}
+function renameParticipant() {
+  return scoped_(renameParticipant_, arguments);
+}
+function getMyRecord() {
+  return scoped_(getMyRecord_, arguments);
+}
+function submitCheckin() {
+  return scoped_(submitCheckin_, arguments);
+}
+function getStandings() {
+  return scoped_(getStandings_, arguments);
+}
+function loginStatus() {
+  return scoped_(loginStatus_, arguments);
+}
+function login() {
+  return scoped_(login_, arguments);
+}
+function setPin() {
+  return scoped_(setPin_, arguments);
+}
+
+var readMemo_ = null;
+
+/** Runs fn with per-call memoization of table reads (see table_). Nested calls share the outer memo. */
+function scoped_(fn, args) {
+  var own = !readMemo_;
+  if (own) readMemo_ = {};
+  try {
+    return fn.apply(null, args);
+  } finally {
+    if (own) readMemo_ = null;
+  }
+}
+
+function getBootstrap_() {
   var season = getSeason_(),
     now = Date.now();
   var participants = readTable_('Participants')
@@ -264,7 +313,7 @@ function getBootstrap() {
   };
 }
 
-function signup(payload) {
+function signup_(payload) {
   return withLock_(function () {
     var season = getSeason_(),
       now = Date.now();
@@ -306,7 +355,7 @@ function signup(payload) {
   });
 }
 
-function joinTeams(payload) {
+function joinTeams_(payload) {
   return withLock_(function () {
     var season = getSeason_(),
       now = Date.now();
@@ -341,7 +390,7 @@ function joinTeams(payload) {
  * unticking "active" is reserved for organizer removals. A departing leader hands off to the
  * remaining member who joined earliest.
  */
-function leaveTeam(payload) {
+function leaveTeam_(payload) {
   return withLock_(function () {
     var season = getSeason_(),
       now = Date.now();
@@ -357,6 +406,7 @@ function leaveTeam(payload) {
     if (!row) throw new Error('You\u2019re not on that team.');
     if (!(row.active === '' || Logic.truthy(row.active)))
       throw new Error('The organizers removed you from ' + row.team + ' \u2014 contact them about changes.');
+    dropMemo_();
     mem.sheet.deleteRow(row._row);
 
     var teams = table_('Teams');
@@ -382,7 +432,7 @@ function leaveTeam(payload) {
 }
 
 /** Lets a participant fix the spelling of their display name. Usernames stay fixed (they are the identity). */
-function renameParticipant(payload) {
+function renameParticipant_(payload) {
   return withLock_(function () {
     var p = participantFromToken_(payload && payload.token);
     var name = Logic.normName(payload && payload.name);
@@ -412,7 +462,7 @@ function renameParticipant(payload) {
 }
 
 /** The logged-in person's own record. Takes the login token, never a participant id. */
-function getMyRecord(token) {
+function getMyRecord_(token) {
   return recordFor_(participantFromToken_(token).id);
 }
 
@@ -477,7 +527,7 @@ function recordFor_(participantId) {
   };
 }
 
-function submitCheckin(payload) {
+function submitCheckin_(payload) {
   return withLock_(function () {
     var season = getSeason_(),
       now = Date.now();
@@ -522,7 +572,7 @@ function submitCheckin(payload) {
   });
 }
 
-function getStandings() {
+function getStandings_() {
   var cache = CacheService.getScriptCache();
   var hit = cache.get(CACHE_KEY);
   if (hit) return JSON.parse(hit);
@@ -571,7 +621,7 @@ var SESSION_DAYS = 120;
 var PIN_ROUNDS = 100;
 
 /** Step 1 of logging in: does this username exist, and has it chosen a PIN yet? */
-function loginStatus(username) {
+function loginStatus_(username) {
   var p = participantByUsername_(readTable_('Participants'), username);
   var wait = lockedUntil_(p) - Date.now();
   return {
@@ -583,7 +633,7 @@ function loginStatus(username) {
 }
 
 /** Step 2: check the PIN. Wrong PINs count toward a lock on that username. */
-function login(payload) {
+function login_(payload) {
   return withLock_(function () {
     ensureColumns_('Participants');
     var t = table_('Participants');
@@ -621,7 +671,7 @@ function login(payload) {
 }
 
 /** For someone without a PIN yet: enlisted before PINs existed, or an organizer cleared it. */
-function setPin(payload) {
+function setPin_(payload) {
   return withLock_(function () {
     ensureColumns_('Participants');
     var t = table_('Participants');
@@ -823,10 +873,13 @@ function importRoster_() {
 // ---------------------------------------------------------------- internals
 
 function getSeason_() {
+  if (readMemo_ && readMemo_.season_) return readMemo_.season_;
   var weeks = readTable_('Weeks');
-  return Logic.buildSeason(readConfig_(), weeks, function (local, tz) {
+  var season = Logic.buildSeason(readConfig_(), weeks, function (local, tz) {
     return Utilities.parseDate(local, tz, LOCAL_FMT).getTime();
   });
+  if (readMemo_) readMemo_.season_ = season;
+  return season;
 }
 
 function readConfig_() {
@@ -1008,6 +1061,7 @@ function sheet_(name) {
 }
 
 function table_(name) {
+  if (readMemo_ && readMemo_[name]) return readMemo_[name];
   var sh = sheet_(name);
   var values = sh.getDataRange().getValues();
   var headers = (values.shift() || []).map(function (h) {
@@ -1024,7 +1078,9 @@ function table_(name) {
     });
     return o;
   });
-  return { sheet: sh, headers: headers, rows: rows };
+  var t = { sheet: sh, headers: headers, rows: rows };
+  if (readMemo_) readMemo_[name] = t;
+  return t;
 }
 
 function readTable_(name) {
@@ -1049,12 +1105,19 @@ function ensureColumns_(name) {
     if (existing.indexOf(h) === -1) {
       existing.push(h);
       sh.getRange(1, existing.length).setValue(h);
+      dropMemo_();
     }
   });
 }
 
+/** Any write may change what a later read in the same call should see. */
+function dropMemo_() {
+  if (readMemo_) readMemo_ = {};
+}
+
 function appendRow_(name, obj) {
   var sh = sheet_(name);
+  dropMemo_();
   var headers = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
   sh.appendRow(
     headers.map(function (h) {
@@ -1064,6 +1127,7 @@ function appendRow_(name, obj) {
 }
 
 function writeRow_(t, rowNum, obj) {
+  dropMemo_();
   var current = t.sheet.getRange(rowNum, 1, 1, t.headers.length).getValues()[0];
   var row = t.headers.map(function (h, i) {
     return obj[h] === undefined ? current[i] : obj[h];
