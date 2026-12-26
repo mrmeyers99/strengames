@@ -38,6 +38,9 @@ var SCHEMA = {
   Overrides: ['tsl_username', 'week', 'new_deadline', 'note']
 };
 
+/** Shown as checkboxes. Added row by row: an unchecked box counts as content, so never pre-fill a column. */
+var CHECKBOX_COLS = ['active', 'agon', 'badge_done', 'meetup', 'personal_goal', 'bonus', 'late'];
+
 var CONFIG_NOTES = {
   season_name: 'Shown in the header',
   timezone: 'IANA name, e.g. America/New_York. All dates below are in this zone.',
@@ -153,7 +156,12 @@ function importRoster() {
 
 // ---------------------------------------------------------------- setup
 
+// Locked: it moves rows, so a sign-up or report must not be written at the same time
 function setup_() {
+  withLock_(setupLocked_);
+}
+
+function setupLocked_() {
   invalidateTables_();
   var ss = SpreadsheetApp.getActive();
   Object.keys(SCHEMA).forEach(function (name) {
@@ -188,13 +196,9 @@ function setup_() {
   cfg.getRange('B:B').setNumberFormat('@');
   ss.getSheetByName('Weeks').getRange('C:F').setNumberFormat('@');
   ss.getSheetByName('Overrides').getRange('C:C').setNumberFormat('@');
+  // Older versions pre-filled these tabs with checkboxes, which pushed new rows to the bottom
   ['Memberships', 'Checkins'].forEach(function (n) {
-    var sh = ss.getSheetByName(n),
-      hdr = SCHEMA[n];
-    ['active', 'agon', 'badge_done', 'meetup', 'personal_goal', 'bonus', 'late'].forEach(function (col) {
-      var i = hdr.indexOf(col);
-      if (i > -1) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).insertCheckboxes();
-    });
+    removeBlankRows_(ss.getSheetByName(n));
   });
   var s1 = ss.getSheetByName('Sheet1');
   if (s1 && s1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s1);
@@ -1034,6 +1038,8 @@ function withLock_(fn) {
   try {
     return withTableCache_(fn);
   } finally {
+    // writes are buffered; save them before anyone else can read the tabs
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }
@@ -1074,6 +1080,7 @@ function table_(name) {
     return {
       sheet: hit.sheet,
       headers: hit.headers.slice(),
+      lastRow: hit.lastRow,
       rows: hit.rows.map(function (r) {
         return Object.assign({}, r);
       })
@@ -1087,6 +1094,8 @@ function table_(name) {
 function readTableUncached_(name) {
   var sh = sheet_(name);
   var values = sh.getDataRange().getValues();
+  var lastRow = values.length; // last row with real content (the header counts)
+  while (lastRow > 1 && isBlankRow_(values[lastRow - 1])) lastRow--;
   var headers = (values.shift() || []).map(function (h) {
     return String(h).trim();
   });
@@ -1101,7 +1110,7 @@ function readTableUncached_(name) {
     });
     return o;
   });
-  return { sheet: sh, headers: headers, rows: rows };
+  return { sheet: sh, headers: headers, rows: rows, lastRow: lastRow };
 }
 
 function readTable_(name) {
@@ -1124,15 +1133,50 @@ function ensureColumns_(name) {
   });
 }
 
+/** A row holding nothing but unchecked boxes is empty. */
+function isBlankRow_(row) {
+  return row.every(function (v) {
+    return v === '' || v === false;
+  });
+}
+
+/** Writes below the last real row (not Sheet.appendRow, which would skip past leftover unchecked boxes). */
 function appendRow_(name, obj) {
   var t = table_(name);
+  var sh = t.sheet;
   var headers = t.headers;
+  var rowNum = t.lastRow + 1;
   invalidateTables_(name);
-  t.sheet.appendRow(
+  // Keep a spare row below the data: Sheets refuses to delete the only row under a frozen header
+  if (sh.getMaxRows() <= rowNum) sh.insertRowsAfter(sh.getMaxRows(), rowNum + 1 - sh.getMaxRows());
+  headers.forEach(function (h, i) {
+    if (CHECKBOX_COLS.indexOf(h) > -1) sh.getRange(rowNum, i + 1).insertCheckboxes();
+  });
+  sh.getRange(rowNum, 1, 1, headers.length).setValues([
     headers.map(function (h) {
       return obj[h] === undefined ? '' : obj[h];
     })
-  );
+  ]);
+}
+
+/** Deletes the empty rows under the header, leaving one clean spare row at the bottom. */
+function removeBlankRows_(sh) {
+  var max = sh.getMaxRows(),
+    cols = sh.getLastColumn();
+  sh.insertRowsAfter(max, 1);
+  sh.getRange(max + 1, 1, 1, cols)
+    .clearDataValidations()
+    .clearContent();
+  if (max < 2) return;
+  var values = sh.getRange(2, 1, max - 1, cols).getValues();
+  var run = 0;
+  for (var i = values.length - 1; i >= -1; i--) {
+    if (i >= 0 && isBlankRow_(values[i])) run++;
+    else if (run) {
+      sh.deleteRows(i + 3, run);
+      run = 0;
+    }
+  }
 }
 
 function writeRow_(t, rowNum, obj) {
