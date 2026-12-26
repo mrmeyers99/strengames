@@ -32,6 +32,7 @@ var Logic = (function () {
     bonus_challenge_name: 'Bonus Challenge',
     bonus_challenge_description: '',
     bonus_reveal_at: '',
+    link_start_thread: '',
     link_agft_chart: '',
     link_personal_goals_thread: '',
     link_faq: '',
@@ -171,6 +172,7 @@ var Logic = (function () {
         revealAt: at(c.bonus_reveal_at)
       },
       links: {
+        startThread: str(c.link_start_thread),
         agftChart: str(c.link_agft_chart),
         personalGoalsThread: str(c.link_personal_goals_thread),
         faq: str(c.link_faq),

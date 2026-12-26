@@ -75,11 +75,13 @@ var CONFIG_NOTES = {
   bonus_challenge_name: 'e.g. Tim Werth Bonus Challenge',
   bonus_challenge_description: 'Shown once revealed',
   bonus_reveal_at: 'yyyy-MM-dd HH:mm:ss — hidden until then (blank = visible)',
+  link_start_thread:
+    'This season’s START & ENROLL HERE forum thread, linked at the top of the Rules tab (blank = hidden)',
   link_agft_chart: '',
   link_personal_goals_thread: '',
   link_faq: '',
   link_community_badges: '',
-  link_group: '',
+  link_group: 'StrenGames forum group, linked on the Enlist & Teams and Rules tabs and in login help',
   organizer_contact: 'Shown on the Rules tab',
   tagline: 'Short motto shown in the header',
   hero_image_url:

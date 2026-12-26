@@ -67,7 +67,7 @@ You can trigger either workflow by hand from the **Actions** tab ("Run workflow"
    - `season_name`, `season_start` (the first Saturday, `yyyy-MM-dd`)
    - `registration_opens`, `registration_closes` (`yyyy-MM-dd HH:mm:ss`)
    - `bonus_challenge_name` / `bonus_challenge_description` / `bonus_reveal_at`
-   - the `link_*` URLs and `organizer_contact`
+   - the `link_*` URLs and `organizer_contact`. `link_start_thread` is this season's START & ENROLL HERE thread, so update it every season
 5. **StrenGames → Fill Weeks tab from season_start.** Leave `checkin_opens` / `checkin_deadline` blank to get the defaults: a week’s report opens on its last day (Friday) and is due the following Thursday at 11:59:59 PM. Or type exact times per week.
 6. **Deploy → New deployment → Web app.** Set Execute as **Me** and Who has access **Anyone**. Share the URL.
    After later code edits: Deploy → Manage deployments → edit → **New version**, so the URL stays the same.

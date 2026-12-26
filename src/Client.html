@@ -1,7 +1,7 @@
 <script>
   (function () {
     'use strict';
-    var APP_VERSION = '2026-12-26.2';
+    var APP_VERSION = '2026-12-26.3';
 
     // ------------------------------------------------------------ quotes
     var QUOTES = [
@@ -1610,6 +1610,10 @@
       });
     }
 
+    function link(href, text) {
+      return href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(text) + '</a>' : esc(text);
+    }
+
     // ------------------------------------------------------------ enlist & teams
     function renderEnlist() {
       var el = $('#view-enlist'),
@@ -1643,6 +1647,11 @@
         '<h2>Enter the arena</h2><p class="lede">You can compete as an individual, but it’s far more fun with a team. ' +
         (season.allowMultipleTeams ? 'You may join more than one team.' : 'This season, each person joins one team.') +
         ' Start a new team and you become its leader.</p>' +
+        (season.links.group
+          ? '<p class="lede" id="joinGroup">Join the ' +
+            link(season.links.group, 'StrenGames forum group here') +
+            ' if you haven’t done so already.</p>'
+          : '') +
         banner;
 
       if (me) {
@@ -1981,9 +1990,6 @@
         P = season.points,
         L = season.links,
         n = season.weeks.length;
-      function link(href, text) {
-        return href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(text) + '</a>' : esc(text);
-      }
       var html =
         quoteHtml(1) +
         '<h2>Rules of the games</h2><p class="lede">' +
@@ -1995,6 +2001,11 @@
         '. File a report for each of the ' +
         n +
         ' weeks. Everything runs on the honor system: keep your honor strenuously.</p>' +
+        (L.startThread
+          ? '<p class="lede" id="startThread">For further clarification of the rules and other information, see the ' +
+            link(L.startThread, season.name.toUpperCase() + ' – START & ENROLL HERE') +
+            ' thread.</p>'
+          : '') +
         '<div class="card"><h3>Scoring</h3><table class="points-table"><tbody>' +
         '<tr><td>Daily physical activity (60+ min)</td><td>' +
         P.physical +
