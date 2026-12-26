@@ -29,6 +29,7 @@ const seed = `
   set('team_join_closes', '2025-10-24 23:59:59');
   set('bonus_challenge_name', 'Tim Werth Bonus Challenge'); set('bonus_challenge_description', 'Complete a 20-mile ruck over the six weeks.');
   set('bonus_reveal_at', '2025-10-18 00:00:00');
+  set('link_start_thread', 'https://example.com/start'); set('link_group', 'https://example.com/forum');
   set('link_agft_chart', 'https://example.com/agft'); set('link_personal_goals_thread', 'https://example.com/goals');
   fillWeeks_();
   var first = ['Arthur','Silas','Gideon','Wyatt','Elias','Hollis','Jasper','Amos','Calvin','Rufus','Otis','Walter','Ezra','Felix','Harlan','Ira','Leland','Milo','Nolan','Porter','Quincy','Reuben','Sterling','Thaddeus','Virgil','Warren','Abel','Booker','Clement','Dorian'];

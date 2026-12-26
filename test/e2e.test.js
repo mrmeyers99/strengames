@@ -227,6 +227,16 @@ test('standings: individuals, teams (expandable) and AGFT', async () => {
   await done(page);
 });
 
+test('forum links at the top of Rules and Enlist & Teams come from Config', async () => {
+  const page = await open(REG_OPEN, { view: 'rules' });
+  const start = page.locator('#startThread a');
+  assert.strictEqual(await start.textContent(), 'STRENGAMES VIII – START & ENROLL HERE');
+  assert.strictEqual(await start.getAttribute('href'), 'https://example.com/start');
+  await page.click('nav button[data-view=enlist]');
+  assert.strictEqual(await page.locator('#joinGroup a').getAttribute('href'), 'https://example.com/forum');
+  await done(page);
+});
+
 test('phone: no sideways scrolling on any tab', async () => {
   const page = await open(MID_SEASON, { asMe: true, device: 'iPhone 13' });
   for (const view of ['report', 'standings', 'record', 'enlist', 'rules']) {
