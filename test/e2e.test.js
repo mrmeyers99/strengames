@@ -84,14 +84,42 @@ test('enlist: new person signs up and starts a team', async () => {
   await done(page);
 });
 
-test('enlist: duplicate TSL username is refused', async () => {
+test('enlist: duplicate TSL username is refused and offers login', async () => {
   const page = await open(REG_OPEN, { view: 'enlist' });
   await page.fill('input[name=name]', 'Someone Else');
   await page.fill('input[name=username]', 'arthurhale');
   await page.locator('#signupPin .pin-box').first().click();
   await page.keyboard.type('11111111');
   await page.click('#signupBtn');
-  assert.match(await toast(page), /already enlisted/);
+  await page.waitForSelector('#loginErr:has-text("@arthurhale is already registered")');
+  assert.strictEqual(await page.inputValue('#loginUser'), 'arthurhale', 'username carried over to the login box');
+  await page.click('#loginNext');
+  await page.waitForSelector('#loginPin');
+  await done(page);
+});
+
+test('enlist: a lost reply is retried and still logs the person in', async () => {
+  const page = await open(REG_OPEN, { view: 'enlist' });
+  await page.evaluate(() => {
+    const real = window.MockServer.signup;
+    window.signupCalls = 0;
+    window.MockServer.signup = p => {
+      const res = real(p); // saved on the server...
+      window.signupCalls++;
+      if (window.signupCalls === 1) throw new Error('NetworkError: HTTP 0'); // ...but no reply: retried automatically
+      if (window.signupCalls === 2) throw new Error('Service timed out'); // other failure: the person clicks again
+      return res;
+    };
+  });
+  await page.fill('input[name=name]', 'Percival Stout');
+  await page.fill('input[name=username]', 'percy-stout');
+  await page.locator('#signupPin .pin-box').first().click();
+  await page.keyboard.type('24682468');
+  await page.click('#signupBtn');
+  assert.match(await toast(page), /timed out/);
+  await page.click('#signupBtn');
+  await page.waitForSelector('#whoBtn:has-text("Percival Stout")');
+  assert.strictEqual(await page.evaluate(() => window.signupCalls), 3);
   await done(page);
 });
 
