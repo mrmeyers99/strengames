@@ -41,6 +41,12 @@ var SCHEMA = {
 /** Shown as checkboxes. Added row by row: an unchecked box counts as content, so never pre-fill a column. */
 var CHECKBOX_COLS = ['active', 'agon', 'badge_done', 'meetup', 'personal_goal', 'bonus', 'late'];
 
+/**
+ * Always text. Sheets turns anything number-like into a number (id "1234567890", username "007", a team called "1776"),
+ * so these are read back as strings, and new rows format the cells as text first.
+ */
+var TEXT_COLS = ['id', 'participant_id', 'leader_id', 'tsl_username', 'name', 'leader_name', 'team'];
+
 var CONFIG_NOTES = {
   season_name: 'Shown in the header',
   timezone: 'IANA name, e.g. America/New_York. All dates below are in this zone.',
@@ -317,7 +323,7 @@ function signup(payload) {
       });
     } else {
       person = {
-        id: Utilities.getUuid().replace(/-/g, '').slice(0, 10),
+        id: newId_(),
         name: name,
         tsl_username: username,
         created_at: new Date(),
@@ -684,7 +690,8 @@ function participantByUsername_(rows, username) {
 
 function participantFromToken_(token) {
   var again = 'Please log in again.';
-  var parts = String(token || '').split('.');
+  // id.expiry.signature. An old id that Sheets turned into a huge number can itself contain a dot ("1.2e+25").
+  var parts = (/^(.+)\.(\d+)\.([0-9a-f]+)$/.exec(String(token || '')) || []).slice(1);
   if (parts.length !== 3) throw new Error(again);
   var exp = Number(parts[1]);
   if (!(exp > Date.now())) throw new Error('Your login has expired. ' + again);
@@ -827,7 +834,7 @@ function importRoster_() {
       if (!name) return;
       var p = byUser[user] || byName[Logic.key(name)];
       if (!p) {
-        p = { id: Utilities.getUuid().replace(/-/g, '').slice(0, 10), name: name, tsl_username: user };
+        p = { id: newId_(), name: name, tsl_username: user };
         appendRow_('Participants', { id: p.id, name: name, tsl_username: user, created_at: new Date() });
         byUser[user] = p;
         byName[Logic.key(name)] = p;
@@ -1023,6 +1030,11 @@ function activeMemberships_() {
   });
 }
 
+/** Starts with a letter so Sheets can never read it as a number. */
+function newId_() {
+  return 'p' + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+}
+
 function participantById_(id) {
   var p = readTable_('Participants').filter(function (r) {
     return r.id && r.id === id;
@@ -1106,6 +1118,7 @@ function readTableUncached_(name) {
       var v = r[j];
       if (v instanceof Date) v = Utilities.formatDate(v, tz, LOCAL_FMT);
       else if (typeof v === 'string') v = v.trim();
+      else if (TEXT_COLS.indexOf(h) > -1) v = String(v);
       if (h) o[h] = v;
     });
     return o;
@@ -1151,6 +1164,7 @@ function appendRow_(name, obj) {
   if (sh.getMaxRows() <= rowNum) sh.insertRowsAfter(sh.getMaxRows(), rowNum + 1 - sh.getMaxRows());
   headers.forEach(function (h, i) {
     if (CHECKBOX_COLS.indexOf(h) > -1) sh.getRange(rowNum, i + 1).insertCheckboxes();
+    if (TEXT_COLS.indexOf(h) > -1) sh.getRange(rowNum, i + 1).setNumberFormat('@');
   });
   sh.getRange(rowNum, 1, 1, headers.length).setValues([
     headers.map(function (h) {

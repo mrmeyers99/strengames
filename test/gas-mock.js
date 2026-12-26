@@ -8,7 +8,21 @@
     this.nr = nr;
     this.nc = nc;
   }
-  var chain = ['setFontWeight', 'setBackground', 'setFontColor', 'setNumberFormat', 'setWrap'];
+  // Like Sheets: number-like text becomes a number unless the cell is formatted as text (the flag lives on the row array)
+  function typed(sheet, r, c, v) {
+    var row = sheet.d[r - 1];
+    if (typeof v !== 'string' || (row && row['text' + c])) return v;
+    return /^\d+(\.\d+)?(e\d+)?$/i.test(v) && isFinite(Number(v)) ? Number(v) : v;
+  }
+  Range.prototype.setNumberFormat = function (f) {
+    for (var i = 0; i < this.nr; i++)
+      for (var j = 0; j < this.nc; j++) {
+        while (this.s.d.length < this.r + i) this.s.d.push([]);
+        this.s.d[this.r - 1 + i]['text' + (this.c + j)] = f === '@';
+      }
+    return this;
+  };
+  var chain = ['setFontWeight', 'setBackground', 'setFontColor', 'setWrap'];
   chain.forEach(function (m) {
     Range.prototype[m] = function () {
       return this;
@@ -44,11 +58,12 @@
   };
   Range.prototype.setValues = function (vals) {
     for (var i = 0; i < vals.length; i++)
-      for (var j = 0; j < vals[i].length; j++) this.s.set(this.r + i, this.c + j, vals[i][j]);
+      for (var j = 0; j < vals[i].length; j++)
+        this.s.set(this.r + i, this.c + j, typed(this.s, this.r + i, this.c + j, vals[i][j]));
     return this;
   };
   Range.prototype.setValue = function (v) {
-    this.s.set(this.r, this.c, v);
+    this.s.set(this.r, this.c, typed(this.s, this.r, this.c, v));
     return this;
   };
 
@@ -98,7 +113,7 @@
   };
   Sheet.prototype.appendRow = function (row) {
     var r = this.getLastRow() + 1;
-    for (var j = 0; j < row.length; j++) this.set(r, j + 1, row[j]);
+    for (var j = 0; j < row.length; j++) this.set(r, j + 1, typed(this, r, j + 1, row[j]));
   };
   Sheet.prototype.setFrozenRows = function () {};
   Sheet.prototype.deleteRow = function (r) {

@@ -1,7 +1,7 @@
 <script>
   (function () {
     'use strict';
-    var APP_VERSION = '2026-12-26.1';
+    var APP_VERSION = '2026-12-26.2';
 
     // ------------------------------------------------------------ quotes
     var QUOTES = [
@@ -345,7 +345,7 @@
           applyBoot(b);
           store(OLD_LS_KEY, null);
           var saved = load(LS_KEY);
-          var id = saved ? saved.split('.')[0] : '';
+          var id = saved ? saved.split('.').slice(0, -2).join('.') : '';
           if (id && participant(id)) {
             S.token = saved;
             S.me = id;
