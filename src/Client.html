@@ -1,7 +1,7 @@
 <script>
   (function () {
     'use strict';
-    var APP_VERSION = '2026-11-22.1';
+    var APP_VERSION = '2026-12-26.1';
 
     // ------------------------------------------------------------ quotes
     var QUOTES = [
@@ -140,7 +140,8 @@
     // ------------------------------------------------------------ server bridge
     // A browser-side "HTTP 0" means the request never got a response (dropped connection, a blocker, a server timeout),
     // so the server may or may not have run. Only calls that are safe to repeat are retried automatically.
-    var RETRY_SAFE = { submitCheckin: 1, getBootstrap: 1, getMyRecord: 1, getStandings: 1, loginStatus: 1 };
+    // signup is safe because it carries a requestId the server recognizes (see signupRequestId).
+    var RETRY_SAFE = { signup: 1, submitCheckin: 1, getBootstrap: 1, getMyRecord: 1, getStandings: 1, loginStatus: 1 };
     function isNetworkFail(e) {
       return /HTTP 0|NetworkError|Failed to fetch/i.test(errMsg(e));
     }
@@ -313,7 +314,9 @@
           go(b.dataset.view);
         });
       });
-      $('#whoBtn').addEventListener('click', openWho);
+      $('#whoBtn').addEventListener('click', function () {
+        openWho();
+      });
       $('#whoClose').addEventListener('click', closeWho);
       $('#loginHelpBtn').addEventListener('click', function () {
         var box = $('#loginHelp'),
@@ -415,8 +418,8 @@
       var p = S.me && participant(S.me);
       $('#whoBtn').textContent = p ? p.name + ' ▾' : 'Log in';
     }
-    function openWho() {
-      if (!S.me) S.login = { step: 'user' };
+    function openWho(prefill) {
+      if (!S.me) S.login = { step: 'user', username: prefill || '' };
       $('#whoModal').hidden = false;
       $('#loginHelp').hidden = true;
       $('#loginHelpBtn').setAttribute('aria-expanded', 'false');
@@ -696,7 +699,9 @@
           ? '<button class="btn ghost" type="button" data-go="enlist">Enlist for this season</button>'
           : '') +
         '</div></div>';
-      $('[data-who]', el).addEventListener('click', openWho);
+      $('[data-who]', el).addEventListener('click', function () {
+        openWho();
+      });
       var g = $('[data-go]', el);
       if (g)
         g.addEventListener('click', function () {
@@ -1874,6 +1879,23 @@
       drawChips();
     }
 
+    // The same details always get the same id, so an automatic retry or a second click after a lost reply finishes
+    // the first signup instead of colliding with it.
+    function signupRequestId(payload) {
+      var details = JSON.stringify(payload);
+      if (!S.signupReq || S.signupReq.details !== details) {
+        var bytes = Array.prototype.slice.call(window.crypto.getRandomValues(new Uint8Array(16)));
+        S.signupReq = {
+          details: details,
+          id: bytes
+            .map(function (b) {
+              return ('0' + b.toString(16)).slice(-2);
+            })
+            .join('')
+        };
+      }
+      return S.signupReq.id;
+    }
     function doSignup(e) {
       e.preventDefault();
       var f = e.target,
@@ -1899,9 +1921,11 @@
         toast('Pick one team or start a new one, not both.', true);
         return;
       }
+      payload.requestId = signupRequestId(payload);
       busy(btn, true, 'Enlisting…');
       call('signup', payload)
         .then(function (res) {
+          S.signupReq = null;
           applyBoot(res.bootstrap);
           S.me = res.participant.id;
           S.token = res.token;
@@ -1921,6 +1945,11 @@
         })
         .catch(function (err) {
           busy(btn, false);
+          if (/already registered/i.test(errMsg(err))) {
+            openWho(payload.username);
+            loginErr(errMsg(err));
+            return;
+          }
           toast(errMsg(err), true);
         });
     }

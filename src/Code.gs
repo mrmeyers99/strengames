@@ -271,6 +271,16 @@ function getBootstrap() {
   };
 }
 
+/**
+ * The page sends a random requestId with each signup and repeats it when it retries. If the first try was saved but its
+ * reply got lost, the retry is recognized and logged in instead of being told the username is taken.
+ */
+var SIGNUP_RETRY_SECONDS = 600;
+function signupRetryKey_(requestId) {
+  var id = Logic.str(requestId);
+  return /^[0-9a-f]{32}$/.test(id) ? 'signup_' + id : '';
+}
+
 function signup(payload) {
   return withLock_(function () {
     var season = getSeason_(),
@@ -285,30 +295,41 @@ function signup(payload) {
     if (st.state === 'upcoming') throw new Error('Registration opens ' + fmt_(season, st.opens) + '.');
     if (st.state === 'closed') throw new Error('Registration closed ' + fmt_(season, st.closes) + '.');
 
-    var people = readTable_('Participants');
-    people.forEach(function (p) {
-      if (Logic.normUsername(p.tsl_username) === username) {
-        throw new Error(
-          '@' + username + ' is already enlisted as ' + p.name + '. Log in with your TSL username and PIN instead.'
-        );
-      }
-    });
+    // The TSL username is the identity; two people may share a name.
+    var taken = readTable_('Participants').filter(function (p) {
+      return Logic.normUsername(p.tsl_username) === username;
+    })[0];
+    var retryKey = signupRetryKey_(payload.requestId);
+    var isRetry = !!(taken && taken.id && retryKey && CacheService.getScriptCache().get(retryKey) === taken.id);
+    if (taken && !isRetry) {
+      // The page looks for "already registered" to open the login box.
+      throw new Error('The username @' + username + ' is already registered. If that’s you, try logging in.');
+    }
     var teamNames = cleanTeamList_(payload.teams, payload.newTeam);
     if (!season.allowMultipleTeams && teamNames.length > 1) throw new Error('This season you can join only one team.');
 
-    var id = Utilities.getUuid().replace(/-/g, '').slice(0, 10);
-    var pinHash = hashPin_(pin);
-    ensureColumns_('Participants');
-    appendRow_('Participants', {
-      id: id,
-      name: name,
-      tsl_username: username,
-      created_at: new Date(),
-      pin_hash: pinHash
-    });
-    var joined = addMemberships_({ id: id, name: name }, teamNames, []);
+    var person = taken;
+    var existing = [];
+    if (isRetry) {
+      // The first try got at least as far as saving the person; finish any teams it didn't get to.
+      existing = readTable_('Memberships').filter(function (m) {
+        return m.participant_id === person.id;
+      });
+    } else {
+      person = {
+        id: Utilities.getUuid().replace(/-/g, '').slice(0, 10),
+        name: name,
+        tsl_username: username,
+        created_at: new Date(),
+        pin_hash: hashPin_(pin)
+      };
+      ensureColumns_('Participants');
+      appendRow_('Participants', person);
+      if (retryKey) CacheService.getScriptCache().put(retryKey, person.id, SIGNUP_RETRY_SECONDS);
+    }
+    var joined = addMemberships_({ id: person.id, name: person.name }, teamNames, existing);
     clearStandingsCache_();
-    var session = session_({ id: id, name: name, tsl_username: username, pin_hash: pinHash });
+    var session = session_(person);
     return { participant: session.participant, token: session.token, joined: joined, bootstrap: getBootstrap() };
   });
 }
@@ -489,9 +510,7 @@ function recordFor_(participantId) {
 
 function submitCheckin(payload) {
   return withLock_(function () {
-    return withTableCache_(function () {
-      return submitCheckinLocked_(payload);
-    });
+    return submitCheckinLocked_(payload);
   });
 }
 
@@ -1012,11 +1031,12 @@ function participantById_(id) {
   return p;
 }
 
+/** Runs fn while holding the script lock, reading each tab at most once between writes to it. */
 function withLock_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) throw new Error('The server is busy — please try again in a moment.');
   try {
-    return fn();
+    return withTableCache_(fn);
   } finally {
     // writes are buffered; save them before anyone else can read the tabs
     SpreadsheetApp.flush();
@@ -1032,12 +1052,14 @@ function sheet_(name) {
 
 /**
  * Each tab is read at most once per script execution (a submit used to re-read the same tabs ~16 times, which made
- * saving slow enough for the browser to give up). Every write below drops the cache, and callers get copies of the rows.
+ * saving slow enough for the browser to give up). Every write below drops the written tab from the cache, and callers
+ * get copies of the rows.
  */
 var tableCache_ = {};
 var tableCacheOn_ = false;
-function invalidateTables_() {
-  tableCache_ = {};
+function invalidateTables_(name) {
+  if (name) delete tableCache_[name];
+  else tableCache_ = {};
 }
 /** Runs fn with the per-call tab cache on, and always turns it off again (so edits made between calls are seen). */
 function withTableCache_(fn) {
@@ -1058,6 +1080,7 @@ function table_(name) {
     return {
       sheet: hit.sheet,
       headers: hit.headers.slice(),
+      lastRow: hit.lastRow,
       rows: hit.rows.map(function (r) {
         return Object.assign({}, r);
       })
@@ -1071,6 +1094,8 @@ function table_(name) {
 function readTableUncached_(name) {
   var sh = sheet_(name);
   var values = sh.getDataRange().getValues();
+  var lastRow = values.length; // last row with real content (the header counts)
+  while (lastRow > 1 && isBlankRow_(values[lastRow - 1])) lastRow--;
   var headers = (values.shift() || []).map(function (h) {
     return String(h).trim();
   });
@@ -1085,7 +1110,7 @@ function readTableUncached_(name) {
     });
     return o;
   });
-  return { sheet: sh, headers: headers, rows: rows };
+  return { sheet: sh, headers: headers, rows: rows, lastRow: lastRow };
 }
 
 function readTable_(name) {
@@ -1097,20 +1122,13 @@ function readTable_(name) {
  * silently dropped. appendRow_ and writeRow_ skip fields that have no column.
  */
 function ensureColumns_(name) {
-  invalidateTables_();
-  var sh = sheet_(name);
-  var existing = sh.getLastColumn()
-    ? sh
-        .getRange(1, 1, 1, sh.getLastColumn())
-        .getValues()[0]
-        .map(function (h) {
-          return String(h).trim();
-        })
-    : [];
+  var t = table_(name);
+  var existing = t.headers.join('') ? t.headers : [];
   SCHEMA[name].forEach(function (h) {
     if (existing.indexOf(h) === -1) {
       existing.push(h);
-      sh.getRange(1, existing.length).setValue(h);
+      t.sheet.getRange(1, existing.length).setValue(h);
+      invalidateTables_(name);
     }
   });
 }
@@ -1124,13 +1142,11 @@ function isBlankRow_(row) {
 
 /** Writes below the last real row (not Sheet.appendRow, which would skip past leftover unchecked boxes). */
 function appendRow_(name, obj) {
-  invalidateTables_();
-  var sh = sheet_(name);
-  var values = sh.getDataRange().getValues();
-  var headers = values[0];
-  var last = values.length;
-  while (last > 1 && isBlankRow_(values[last - 1])) last--;
-  var rowNum = last + 1;
+  var t = table_(name);
+  var sh = t.sheet;
+  var headers = t.headers;
+  var rowNum = t.lastRow + 1;
+  invalidateTables_(name);
   // Keep a spare row below the data: Sheets refuses to delete the only row under a frozen header
   if (sh.getMaxRows() <= rowNum) sh.insertRowsAfter(sh.getMaxRows(), rowNum + 1 - sh.getMaxRows());
   headers.forEach(function (h, i) {

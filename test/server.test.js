@@ -61,7 +61,11 @@ test('full season flow', () => {
   assert.strictEqual(r1.participant.username, 'ridge-runner');
   assert.deepStrictEqual(Array.from(r1.joined), ['Bull Moose Brigade']);
   assert.strictEqual(r1.bootstrap.teams[0].leader, 'Wyatt Holloway');
-  assert.throws(() => ctx.signup({ pin: '1234', name: 'Wyatt H', username: 'ridge-runner' }), /already enlisted/);
+  assert.throws(
+    () => ctx.signup({ pin: '1234', name: 'Wyatt H', username: 'ridge-runner' }),
+    /@ridge-runner is already registered/
+  );
+  assert.ok(!ctx.getBootstrap().participants.some(p => p.name === 'Wyatt H'), 'nothing saved for the duplicate');
 
   const r2 = ctx.signup({ pin: '1234', name: 'Silas Crane', username: 'bull-moose', teams: ['bull moose BRIGADE'] });
   assert.deepStrictEqual(Array.from(r2.joined), ['Bull Moose Brigade'], 'case-insensitive match to existing team');
@@ -349,4 +353,49 @@ test('PINs stick on a sheet set up before the PIN columns existed', () => {
   people.d = people.d.map(r => r.slice(0, 4));
   const n = ctx.signup({ pin: '1111', name: 'New Comer', username: 'newcomer' });
   assert.strictEqual(ctx.getMyRecord(n.token).participant.name, 'New Comer');
+});
+
+test('signup: usernames are unique, names are not', () => {
+  const { ctx } = boot();
+  ctx.signup({ pin: '1234', name: 'John Smith', username: 'john1' });
+  assert.ok(ctx.signup({ pin: '1234', name: 'John Smith', username: 'john2' }).token);
+  assert.throws(() => ctx.signup({ pin: '1234', name: 'Other', username: ' @JOHN1 ' }), /@john1 is already registered/);
+});
+
+test('signup: repeating a request whose reply was lost finishes it instead of failing', () => {
+  const { ctx, env } = boot();
+  const req = { pin: '1234', name: 'Ann Lead', username: 'ann', newTeam: 'Moose', requestId: 'a'.repeat(32) };
+  const rows = tab => env.ss.getSheetByName(tab).getLastRow() - 1;
+  // the first try dies after saving the person but before the team
+  const realAdd = ctx.addMemberships_;
+  ctx.addMemberships_ = () => {
+    throw new Error('Service timed out');
+  };
+  assert.throws(() => ctx.signup(req), /timed out/);
+  ctx.addMemberships_ = realAdd;
+  assert.deepStrictEqual([rows('Participants'), rows('Memberships')], [1, 0]);
+  for (let i = 0; i < 2; i++) {
+    const r = ctx.signup(req);
+    assert.strictEqual(ctx.getMyRecord(r.token).teams[0].team, 'Moose');
+    assert.deepStrictEqual([rows('Participants'), rows('Teams'), rows('Memberships')], [1, 1, 1]);
+  }
+  // someone else, even with the right PIN, or a malformed id, gets no session this way
+  for (const requestId of ['b'.repeat(32), '', undefined, 'x'])
+    assert.throws(() => ctx.signup({ ...req, requestId }), /already registered/);
+  // nor can an id be used for another person's username
+  ctx.signup({ pin: '1234', name: 'Bob', username: 'bob' });
+  assert.throws(() => ctx.signup({ ...req, username: 'bob' }), /already registered/);
+});
+
+test('signup reads each tab only a few times', () => {
+  const { ctx, env } = boot();
+  const proto = Object.getPrototypeOf(env.ss.getSheetByName('Config').getRange(1, 1));
+  const real = proto.getValues;
+  let reads = 0;
+  proto.getValues = function () {
+    reads++;
+    return real.call(this);
+  };
+  ctx.signup({ pin: '1234', name: 'Ann Lead', username: 'ann', newTeam: 'Moose' });
+  assert.ok(reads <= 9, `${reads} reads`); // 6 tabs, plus the 3 it writes to read back once
 });
