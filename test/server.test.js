@@ -399,3 +399,38 @@ test('signup reads each tab only a few times', () => {
   ctx.signup({ pin: '1234', name: 'Ann Lead', username: 'ann', newTeam: 'Moose' });
   assert.ok(reads <= 9, `${reads} reads`); // 6 tabs, plus the 3 it writes to read back once
 });
+
+test('ids that Sheets turned into numbers still work', () => {
+  for (const id of [1234567890, 1.234567e25]) {
+    const { ctx, env, at } = boot();
+    const tok = ctx.signup({ pin: '1234', name: 'Dan Digits', username: 'dan', newTeam: 'Moose' }).token;
+    const pat = ctx.signup({ pin: '1234', name: 'Pat Other', username: 'pat' });
+    // rewrite the id the way old signups left it: a number in every tab
+    const old = tok.split('.')[0];
+    for (const tab of ['Participants', 'Teams', 'Memberships'])
+      env.ss.getSheetByName(tab).d.forEach(r => r.forEach((v, i) => v === old && (r[i] = id)));
+    const s = ctx.login({ username: 'dan', pin: '1234' });
+    const rec = ctx.getMyRecord(s.token);
+    assert.strictEqual(rec.participant.id, s.participant.id);
+    assert.deepStrictEqual({ ...rec.teams[0] }, { team: 'Moose', active: true, leader: true });
+    assert.ok(ctx.getBootstrap().participants.some(p => p.id === s.participant.id));
+    ctx.joinTeams({ token: s.token, newTeam: 'Elk' });
+    assert.strictEqual(ctx.getMyRecord(s.token).teams.length, 2);
+    env.clock.now = at('2025-10-25 09:00:00');
+    ctx.submitCheckin({ token: s.token, week: 1, pa_days: 3 });
+    ctx.submitCheckin({ token: s.token, week: 1, pa_days: 4 });
+    assert.strictEqual(env.ss.getSheetByName('Checkins').getLastRow(), 2, 'editing keeps one row');
+    assert.strictEqual(ctx.getStandings().individuals[0].total, 40);
+    assert.throws(() => ctx.getMyRecord(s.token.replace(s.participant.id, pat.participant.id)), /log in again/);
+  }
+});
+
+test('new ids start with a letter; number-like usernames and names stay text', () => {
+  const { ctx } = boot();
+  const r = ctx.signup({ pin: '1234', name: '42', username: '007', newTeam: '1776' });
+  assert.match(r.participant.id, /^p[0-9a-f]{10}$/);
+  assert.strictEqual(ctx.login({ username: '007', pin: '1234' }).participant.name, '42');
+  assert.throws(() => ctx.signup({ pin: '1234', name: 'X Y', username: '007' }), /already registered/);
+  assert.ok(ctx.signup({ pin: '1234', name: 'X Y', username: '7', teams: ['1776'] }).token);
+  assert.strictEqual(ctx.getBootstrap().teams[0].members, 2);
+});
