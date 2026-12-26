@@ -8,12 +8,28 @@
     this.nr = nr;
     this.nc = nc;
   }
-  var chain = ['setFontWeight', 'setBackground', 'setFontColor', 'setNumberFormat', 'insertCheckboxes', 'setWrap'];
+  var chain = ['setFontWeight', 'setBackground', 'setFontColor', 'setNumberFormat', 'setWrap'];
   chain.forEach(function (m) {
     Range.prototype[m] = function () {
       return this;
     };
   });
+  // Like Sheets: an empty cell given a checkbox holds FALSE, so it counts as content
+  Range.prototype.insertCheckboxes = function () {
+    for (var i = 0; i < this.nr; i++)
+      for (var j = 0; j < this.nc; j++) {
+        var v = (this.s.d[this.r - 1 + i] || [])[this.c - 1 + j];
+        if (v === undefined || v === '') this.s.set(this.r + i, this.c + j, false);
+      }
+    return this;
+  };
+  Range.prototype.clearDataValidations = function () {
+    return this;
+  };
+  Range.prototype.clearContent = function () {
+    for (var i = 0; i < this.nr; i++) for (var j = 0; j < this.nc; j++) this.s.set(this.r + i, this.c + j, '');
+    return this;
+  };
   Range.prototype.getValues = function () {
     var out = [];
     for (var i = 0; i < this.nr; i++) {
@@ -39,10 +55,12 @@
   function Sheet(name) {
     this.name = name;
     this.d = [];
+    this.maxRows = 1000;
   }
   Sheet.prototype.set = function (r, c, v) {
     while (this.d.length < r) this.d.push([]);
     this.d[r - 1][c - 1] = v;
+    this.maxRows = Math.max(this.maxRows, r);
   };
   Sheet.prototype.getLastRow = function () {
     for (var i = this.d.length - 1; i >= 0; i--)
@@ -60,7 +78,16 @@
     }, 0);
   };
   Sheet.prototype.getMaxRows = function () {
-    return 1000;
+    return this.maxRows;
+  };
+  Sheet.prototype.insertRowsAfter = function (after, n) {
+    if (after < this.d.length) this.d.splice.apply(this.d, [after, 0].concat(Array.from({ length: n }, () => [])));
+    this.maxRows += n;
+  };
+  Sheet.prototype.deleteRows = function (r, n) {
+    if (r <= 2 && r + n > this.getMaxRows()) throw new Error('Cannot delete all non-frozen rows.');
+    this.d.splice(r - 1, n);
+    this.maxRows -= n;
   };
   Sheet.prototype.getRange = function (a, c, nr, nc) {
     if (typeof a === 'string') return new Range(this, 1, 1, 1, 1);
@@ -75,7 +102,7 @@
   };
   Sheet.prototype.setFrozenRows = function () {};
   Sheet.prototype.deleteRow = function (r) {
-    this.d.splice(r - 1, 1);
+    this.deleteRows(r, 1);
   };
 
   function SS() {

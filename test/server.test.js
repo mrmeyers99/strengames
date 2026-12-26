@@ -167,6 +167,36 @@ test('single-team mode and removed members', () => {
   assert.throws(() => ctx.getMyRecord('nope'), /log in again/);
 });
 
+test('new rows land under the header, and repair removes leftover checkbox rows', () => {
+  const { ctx, env } = boot();
+  const mem = env.ss.getSheetByName('Memberships');
+  const a = ctx.signup({ pin: '1234', name: 'A B', username: 'ab', newTeam: 'X' }).token;
+  assert.strictEqual(mem.d[1][2], 'X');
+
+  // a sheet set up by the old code: checkboxes down the column, rows stranded at the bottom
+  const stranded = mem.d[1];
+  mem.d[1] = [];
+  mem.getRange(2, 5, 999, 1).insertCheckboxes();
+  stranded.forEach((v, i) => mem.set(1001, i + 1, v));
+  ctx.joinTeams({ token: a, newTeam: 'Y' });
+  assert.strictEqual(mem.d[1001][2], 'Y', 'follows the last real row');
+
+  ctx.removeBlankRows_(mem);
+  assert.strictEqual(
+    mem.d
+      .slice(1, 3)
+      .map(r => r[2])
+      .join(),
+    'X,Y'
+  );
+  assert.strictEqual(mem.getMaxRows(), 4, 'header, two rows, one spare');
+  ctx.joinTeams({ token: a, newTeam: 'Z' });
+  assert.strictEqual(mem.d[3][2], 'Z');
+  ['X', 'Y', 'Z'].forEach(team => ctx.leaveTeam({ token: a, team }));
+  ctx.removeBlankRows_(mem);
+  assert.strictEqual(mem.getMaxRows(), 2, 'an empty tab keeps one row');
+});
+
 test('roster import reads the local Import tab', () => {
   const { ctx, env } = boot();
   const imp = env.ss.insertSheet('Import');
