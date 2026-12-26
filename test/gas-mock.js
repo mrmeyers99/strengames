@@ -235,6 +235,7 @@
       getActive: function () {
         return ss;
       },
+      flush: function () {},
       getUi: function () {
         throw new Error('no UI in tests');
       }

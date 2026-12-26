@@ -156,7 +156,12 @@ function importRoster() {
 
 // ---------------------------------------------------------------- setup
 
+// Locked: it moves rows, so a sign-up or report must not be written at the same time
 function setup_() {
+  withLock_(setupLocked_);
+}
+
+function setupLocked_() {
   invalidateTables_();
   var ss = SpreadsheetApp.getActive();
   Object.keys(SCHEMA).forEach(function (name) {
@@ -1013,6 +1018,8 @@ function withLock_(fn) {
   try {
     return fn();
   } finally {
+    // writes are buffered; save them before anyone else can read the tabs
+    SpreadsheetApp.flush();
     lock.releaseLock();
   }
 }
