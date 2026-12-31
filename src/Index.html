@@ -72,6 +72,7 @@
 
     <script>
       window.HERO_SRC = <?!= JSON.stringify(heroSrc_()) ?>;
+      window.INITIAL_VIEW = <?!= JSON.stringify(typeof initialView === 'undefined' ? '' : initialView) ?>;
     </script>
     <?!= include('Client'); ?>
   </body>

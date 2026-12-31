@@ -94,8 +94,12 @@ var LOCAL_FMT = 'yyyy-MM-dd HH:mm:ss';
 
 // ---------------------------------------------------------------- entry points
 
-function doGet() {
-  return HtmlService.createTemplateFromFile('Index')
+function doGet(e) {
+  var tmpl = HtmlService.createTemplateFromFile('Index');
+  // The framing page (docs/index.html) passes the tab from its own URL hash as ?view=...
+  var v = e && e.parameter && e.parameter.view;
+  tmpl.initialView = /^(report|standings|record|enlist|rules)$/.test(v || '') ? v : '';
+  return tmpl
     .evaluate()
     .setTitle(getSeason_().name || 'StrenGames')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
