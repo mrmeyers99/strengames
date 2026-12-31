@@ -67,6 +67,7 @@ let html = R('Index.html')
   .replace("<?!= include('Client'); ?>", () => seed + '\n' + R('Client.html'))
   .replace('<?!= JSON.stringify(heroSrc_()) ?>', () =>
     JSON.stringify(has('HeroImage.html') ? R('HeroImage.html').trim() : '')
-  );
+  )
+  .replace('<?!= JSON.stringify(initialView) ?>', () => '""');
 fs.writeFileSync(outFile, html);
 console.log('wrote preview.html', html.length);

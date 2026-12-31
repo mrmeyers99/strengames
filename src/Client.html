@@ -141,6 +141,7 @@
     // A browser-side "HTTP 0" means the request never got a response (dropped connection, a blocker, a server timeout),
     // so the server may or may not have run. Only calls that are safe to repeat are retried automatically.
     // signup is safe because it carries a requestId the server recognizes (see signupRequestId).
+    var VIEWS = ['report', 'standings', 'record', 'enlist', 'rules'];
     var RETRY_SAFE = { signup: 1, submitCheckin: 1, getBootstrap: 1, getMyRecord: 1, getStandings: 1, loginStatus: 1 };
     function isNetworkFail(e) {
       return /HTTP 0|NetworkError|Failed to fetch/i.test(errMsg(e));
@@ -384,7 +385,6 @@
       });
     }
 
-    var VIEWS = ['report', 'standings', 'record', 'enlist', 'rules'];
     function go(view) {
       S.view = view;
       $all('nav.tabs button').forEach(function (b) {
