@@ -141,6 +141,7 @@
     // A browser-side "HTTP 0" means the request never got a response (dropped connection, a blocker, a server timeout),
     // so the server may or may not have run. Only calls that are safe to repeat are retried automatically.
     // signup is safe because it carries a requestId the server recognizes (see signupRequestId).
+    var VIEWS = ['report', 'standings', 'record', 'enlist', 'rules'];
     var RETRY_SAFE = { signup: 1, submitCheckin: 1, getBootstrap: 1, getMyRecord: 1, getStandings: 1, loginStatus: 1 };
     function isNetworkFail(e) {
       return /HTTP 0|NetworkError|Failed to fetch/i.test(errMsg(e));
@@ -311,6 +312,7 @@
       setupTR();
       $all('nav.tabs button').forEach(function (b) {
         b.addEventListener('click', function () {
+          S.explicit = true;
           go(b.dataset.view);
         });
       });
@@ -331,7 +333,8 @@
       document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && !$('#whoModal').hidden) closeWho();
       });
-      var hash = (location.hash || '').replace('#', '');
+      var hash = window.INITIAL_VIEW || (location.hash || '').replace('#', '');
+      S.explicit = VIEWS.indexOf(hash) > -1;
       // A returning user's saved login token is already known, so fetch their record in parallel with the
       // bootstrap instead of after it. It is only used if that token ends up being the active session.
       var early = load(LS_KEY);
@@ -352,15 +355,7 @@
           }
           renderWho();
           $('#loading').hidden = true;
-          go(
-            ['report', 'standings', 'record', 'enlist', 'rules'].indexOf(hash) > -1
-              ? hash
-              : S.me
-                ? 'report'
-                : S.boot.registration.state === 'open'
-                  ? 'enlist'
-                  : 'standings'
-          );
+          go(S.explicit ? hash : S.me ? 'report' : S.boot.registration.state === 'open' ? 'enlist' : 'standings');
           setInterval(tick, 30000);
         })
         .catch(function (e) {
@@ -400,6 +395,10 @@
       });
       try {
         history.replaceState(null, '', '#' + view);
+      } catch (e) {}
+      // The app runs in nested iframes, so tell the top page (docs/index.html) to mirror the tab in its URL.
+      try {
+        window.top.postMessage({ strengames: 'view', view: view }, '*');
       } catch (e) {}
       ({
         report: renderReport,
@@ -670,7 +669,8 @@
       closeWho();
       renderWho();
       toast(hello + ', ' + res.participant.name.split(' ')[0] + '!');
-      go(S.view === 'record' || S.view === 'enlist' ? S.view : 'report');
+      // Return to the tab they were on (or headed to); only a default landing goes to the weekly report.
+      go(S.explicit ? S.view : 'report');
     }
     function forgetSession() {
       S.token = null;

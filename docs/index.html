@@ -39,10 +39,25 @@
   <body>
     <!-- The live app is a Google Apps Script web app; this page just frames it at a friendlier address. -->
     <iframe
+      id="app"
       src="https://script.google.com/macros/s/AKfycbyYQTpEqrMEP4LcEhUI-uY_RgkAfv49P2YbAULIjaBz3WSJGySrx4PdnCk13IPNm9y3Uw/exec"
       title="StrenGames"
       allow="clipboard-write"
     ></iframe>
+    <script>
+      // Mirror the app's tab in this page's URL (#rules) and open the tab named in the URL on load.
+      (function () {
+        var views = ['report', 'standings', 'record', 'enlist', 'rules'];
+        var frame = document.getElementById('app');
+        var want = location.hash.replace('#', '');
+        if (views.indexOf(want) > -1) frame.src += '?view=' + want;
+        window.addEventListener('message', function (e) {
+          var d = e.data;
+          if (!d || d.strengames !== 'view' || views.indexOf(d.view) < 0) return;
+          if (location.hash !== '#' + d.view) history.replaceState(null, '', '#' + d.view);
+        });
+      })();
+    </script>
     <div class="fallback">
       <a
         href="https://script.google.com/macros/s/AKfycbyYQTpEqrMEP4LcEhUI-uY_RgkAfv49P2YbAULIjaBz3WSJGySrx4PdnCk13IPNm9y3Uw/exec"
